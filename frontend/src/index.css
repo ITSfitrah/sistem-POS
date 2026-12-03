@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@media print {
+  /* 1. Sembunyikan seluruh elemen di luar struk */
+  body * {
+    visibility: hidden !important;
+  }
+
+  /* 2. Tampilkan hanya elemen struk dan turunannya */
+  #printable-receipt,
+  #printable-receipt * {
+    visibility: visible !important;
+  }
+
+  /* 3. Posisikan struk di pojok kiri atas layar cetak (Fixed melepaskan clipping dari modal) */
+  #printable-receipt {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 80mm !important; /* Standar lebar kertas thermal POS */
+    margin: 0 !important;
+    padding: 10px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  /* 4. Pastikan teks abu-abu tercetak jelas di printer thermal */
+  #printable-receipt .text-stone-500 {
+    color: #333333 !important;
+  }
+}
