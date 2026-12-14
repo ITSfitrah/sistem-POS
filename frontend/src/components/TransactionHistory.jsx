@@ -1,55 +1,51 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
-import { History, Printer, Eye, X, Calendar, User, CreditCard } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { db } from '../db/localDb';
+import { History, Printer, Eye, X, CheckCircle2, Clock } from 'lucide-react';
 
 export default function TransactionHistory() {
   const [transactions, setTransactions] = useState([]);
   const [selectedTx, setSelectedTx] = useState(null);
   const [txItems, setTxItems] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const token = localStorage.getItem('pos_token');
-
-  const fetchTransactions = async () => {
+  const loadLocalTransactions = useCallback(async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/transactions', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setTransactions(res.data);
+      const list = await db.transactions.orderBy('local_id').reverse().toArray();
+      setTransactions(list);
     } catch (err) {
-      console.error(err);
+      console.error('Gagal mengambil riwayat transaksi lokal:', err);
     }
-  };
-
-  useEffect(() => {
-    fetchTransactions();
   }, []);
 
-  const handleOpenDetail = async (id) => {
-    setLoading(true);
-    try {
-      const res = await axios.get(`http://localhost:5000/api/transactions/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setSelectedTx(res.data.transaction);
-      setTxItems(res.data.items);
-    } catch (err) {
-      alert('Gagal mengambil detail transaksi');
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    loadLocalTransactions();
+
+    window.addEventListener('pos-data-synced', loadLocalTransactions);
+    window.addEventListener('pos-local-updated', loadLocalTransactions);
+
+    return () => {
+      window.removeEventListener('pos-data-synced', loadLocalTransactions);
+      window.removeEventListener('pos-local-updated', loadLocalTransactions);
+    };
+  }, [loadLocalTransactions]);
+
+  const handleOpenDetail = (tx) => {
+    setSelectedTx(tx);
+    setTxItems(Array.isArray(tx.items) ? tx.items : []);
   };
 
   const handlePrint = () => {
     window.print();
   };
 
-  const filteredTransactions = transactions.filter(
-    (t) =>
-      t.id.toString().includes(searchTerm) ||
-      (t.cashier_name && t.cashier_name.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const filteredTransactions = transactions.filter((t) => {
+    const keyword = searchTerm.toLowerCase();
+    return (
+      String(t.local_id).includes(keyword) ||
+      (t.invoice_number && t.invoice_number.toLowerCase().includes(keyword)) ||
+      (t.cashier_name && t.cashier_name.toLowerCase().includes(keyword))
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -61,7 +57,7 @@ export default function TransactionHistory() {
             Riwayat Transaksi Kasir
           </h2>
           <p className="text-xs text-stone-500 mt-1">
-            Daftar seluruh transaksi yang telah diproses oleh sistem POS.
+            Daftar seluruh transaksi yang tersimpan di perangkat dan status sinkronisasinya.
           </p>
         </div>
 
@@ -85,13 +81,21 @@ export default function TransactionHistory() {
                 <th className="p-4">Kasir</th>
                 <th className="p-4">Metode</th>
                 <th className="p-4">Total Belanja</th>
+                <th className="p-4">Status</th>
                 <th className="p-4 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {filteredTransactions.map((tx) => (
-                <tr key={tx.id} className="border-b border-stone-100 hover:bg-stone-50 transition">
-                  <td className="p-4 font-extrabold text-stone-800">#TRX-{tx.id}</td>
+                <tr key={tx.local_id} className="border-b border-stone-100 hover:bg-stone-50 transition">
+                  <td className="p-4 font-extrabold text-stone-800">
+                    <div>#TRX-{tx.local_id}</div>
+                    {tx.invoice_number && (
+                      <div className="text-[10px] font-normal text-stone-400">
+                        {tx.invoice_number}
+                      </div>
+                    )}
+                  </td>
                   <td className="p-4 text-stone-600">
                     {new Date(tx.created_at).toLocaleString('id-ID', {
                       dateStyle: 'medium',
@@ -113,9 +117,20 @@ export default function TransactionHistory() {
                   <td className="p-4 font-extrabold text-amber-900">
                     Rp {Number(tx.total_price).toLocaleString('id-ID')}
                   </td>
+                  <td className="p-4">
+                    {tx.is_synced === 1 ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 size={12} /> Tersinkron
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        <Clock size={12} /> Lokal
+                      </span>
+                    )}
+                  </td>
                   <td className="p-4 text-center">
                     <button
-                      onClick={() => handleOpenDetail(tx.id)}
+                      onClick={() => handleOpenDetail(tx)}
                       className="inline-flex items-center gap-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer"
                     >
                       <Eye size={14} /> Detail / Struk
@@ -126,7 +141,7 @@ export default function TransactionHistory() {
 
               {filteredTransactions.length === 0 && (
                 <tr>
-                  <td colSpan="6" className="text-center py-8 text-stone-400">
+                  <td colSpan="7" className="text-center py-8 text-stone-400">
                     Belum ada riwayat transaksi yang ditemukan.
                   </td>
                 </tr>
@@ -161,7 +176,7 @@ export default function TransactionHistory() {
               <div className="space-y-1 border-b border-dashed border-stone-300 pb-3 text-[11px]">
                 <div className="flex justify-between">
                   <span>No. Struk:</span>
-                  <span className="font-bold">#TRX-{selectedTx.id}</span>
+                  <span className="font-bold">#TRX-{selectedTx.local_id}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Tanggal:</span>
@@ -184,8 +199,8 @@ export default function TransactionHistory() {
 
               {/* List Item Transaksi */}
               <div className="space-y-2 border-b border-dashed border-stone-300 pb-3">
-                {txItems.map((item) => (
-                  <div key={item.id} className="space-y-0.5">
+                {txItems.map((item, idx) => (
+                  <div key={item.id || idx} className="space-y-0.5">
                     <div className="flex justify-between font-bold">
                       <span>{item.product_name || 'Menu'}</span>
                       <span>

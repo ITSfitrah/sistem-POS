@@ -18,7 +18,7 @@ exports.getProducts = async (req, res) => {
 };
 
 exports.createProduct = async (req, res) => {
-  const { name, category_id, price, stock, temp_option } = req.body;
+  const { name, category_id, price, temp_option } = req.body;
 
   if (!name || !price) {
     return res.status(400).json({ message: 'Nama produk dan harga wajib diisi.' });
@@ -26,8 +26,8 @@ exports.createProduct = async (req, res) => {
 
   try {
     await db.query(
-      'INSERT INTO products (name, category_id, price, stock, temp_option) VALUES (?, ?, ?, ?, ?)',
-      [name, category_id || null, price, stock || 0, temp_option || 'both']
+      'INSERT INTO products (name, category_id, price, temp_option) VALUES (?, ?, ?, ?)',
+      [name, category_id || null, price, temp_option || 'both']
     );
     res.status(201).json({ message: 'Produk berhasil ditambahkan!' });
   } catch (error) {

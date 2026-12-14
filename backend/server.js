@@ -7,7 +7,8 @@ const productController = require('./controllers/productController');
 const categoryController = require('./controllers/categoryController');
 const addonController = require('./controllers/addonController');
 const transactionController = require('./controllers/transactionController');
-const userController = require('./controllers/userController'); // <-- Tambahkan import ini
+const userController = require('./controllers/userController');
+const syncController = require('./controllers/syncController');
 
 const verifyToken = require('./middleware/authMiddleware');
 const verifyAdmin = require('./middleware/adminMiddleware');
@@ -44,5 +45,10 @@ app.post('/api/transactions', verifyToken, transactionController.createTransacti
 app.get('/api/transactions', verifyToken, transactionController.getTransactions);
 app.get('/api/transactions/:id', verifyToken, transactionController.getTransactionDetail);
 
+// Route Sinkronisasi Offline-First (Tablet <-> MySQL)
+app.post('/api/sync', syncController.syncData);
+
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server POS berjalan di port ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server POS berjalan di http://192.168.18.17:${PORT}`);
+});

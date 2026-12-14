@@ -29,4 +29,10 @@
   #printable-receipt .text-stone-500 {
     color: #333333 !important;
   }
+  html,
+body {
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  user-select: none;
+}
 }

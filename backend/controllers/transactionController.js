@@ -27,10 +27,10 @@ exports.createTransaction = async (req, res) => {
         [transaction_id, item.id, item.price, item.quantity, item.notes || '']
       );
 
-      await connection.query(
-        'UPDATE products SET stock = stock - ? WHERE id = ?',
-        [item.quantity, item.id]
-      );
+      //await connection.query(
+      //  'UPDATE products SET stock = stock - ? WHERE id = ?',
+      //  [item.quantity, item.id]
+      //);
     }
 
     await connection.commit();

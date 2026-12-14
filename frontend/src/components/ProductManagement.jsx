@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import { db } from '../db/localDb';
+import { runAutoSync } from '../db/syncService';
 import { Plus, Trash2, Coffee, Tag, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function ProductManagement() {
@@ -12,7 +14,6 @@ export default function ProductManagement() {
   const [categoryId, setCategoryId] = useState('');
   const [tempOption, setTempOption] = useState('both');
   const [price, setPrice] = useState('');
-  const [stock, setStock] = useState('');
 
   // Form Addon
   const [addonName, setAddonName] = useState('');
@@ -21,73 +22,106 @@ export default function ProductManagement() {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  const token = localStorage.getItem('pos_token');
+  const loadLocalData = useCallback(async () => {
+    try {
+      const [allProducts, allCategories] = await Promise.all([
+        db.products.toArray(),
+        db.categories.toArray(),
+      ]);
 
-  const fetchData = async () => {
-  try {
-    const [prodRes, catRes, addonRes] = await Promise.all([
-      axios.get('/api/products', { headers: { Authorization: `Bearer ${token}` } })
-        .catch(err => { console.error('Error Products API:', err); return { data: [] }; }),
-      axios.get('/api/categories', { headers: { Authorization: `Bearer ${token}` } })
-        .catch(err => { console.error('Error Categories API:', err); return { data: [] }; }),
-      axios.get('/api/addons', { headers: { Authorization: `Bearer ${token}` } })
-        .catch(err => { console.error('Error Addons API:', err); return { data: [] }; }),
-    ]);
+      const mainProducts = allProducts.filter(
+        (p) => (p.category_name || '').toLowerCase() !== 'add-on'
+      );
+      const addonItems = allProducts.filter(
+        (p) => (p.category_name || '').toLowerCase() === 'add-on'
+      );
+      const mainCategories = allCategories.filter(
+        (c) => (c.name || '').toLowerCase() !== 'add-on'
+      );
 
-    const rawProducts = Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.products || [];
-    const rawCategories = Array.isArray(catRes.data) ? catRes.data : prodRes.data?.categories || [];
-    const rawAddons = Array.isArray(addonRes.data) ? addonRes.data : [];
+      setProducts(mainProducts);
+      setCategories(mainCategories);
+      setAddons(addonItems);
 
-    setProducts(rawProducts);
-    setCategories(rawCategories);
-    setAddons(rawAddons);
-
-    if (rawCategories.length > 0 && !categoryId) {
-      setCategoryId(rawCategories[0].id);
+      if (mainCategories.length > 0) {
+        setCategoryId((prev) => prev || String(mainCategories[0].id));
+      }
+    } catch (err) {
+      console.error('Gagal memuat data lokal admin:', err);
+      setMsg({ type: 'error', text: 'Gagal mengambil data dari database lokal.' });
     }
-  } catch (err) {
-    console.error('Gagal memuat data admin:', err);
-    setMsg({ type: 'error', text: 'Gagal mengambil data dari database server.' });
-  }
-};
+  }, []);
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    loadLocalData();
+
+    window.addEventListener('pos-data-synced', loadLocalData);
+    window.addEventListener('pos-local-updated', loadLocalData);
+
+    return () => {
+      window.removeEventListener('pos-data-synced', loadLocalData);
+      window.removeEventListener('pos-local-updated', loadLocalData);
+    };
+  }, [loadLocalData]);
 
   // Tambah Produk Baru
   const handleAddProduct = async (e) => {
     e.preventDefault();
-    if (!name || !price || !stock || !categoryId) {
-      setMsg({ type: 'error', text: 'Semua field produk wajib diisi!' });
+    if (!name.trim() || !price || !categoryId) {
+      setMsg({ type: 'error', text: 'Nama menu, kategori, dan harga wajib diisi!' });
       return;
     }
 
     setLoading(true);
     setMsg({ type: '', text: '' });
 
-    try {
-      await axios.post(
-        '/api/products',
-        {
-          name,
-          category_id: Number(categoryId),
-          temp_option: tempOption,
-          price: Number(price),
-          stock: Number(stock),
-        },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+    const selectedCat = categories.find((c) => String(c.id) === String(categoryId));
+    const cleanName = name.trim();
+    const numericPrice = Number(price);
 
-      setMsg({ type: 'success', text: 'Produk berhasil ditambahkan!' });
+    try {
+      let syncedToServer = false;
+
+      if (navigator.onLine && import.meta.env.VITE_API_URL) {
+        try {
+          await axios.post('/api/products', {
+            name: cleanName,
+            category_id: selectedCat?.server_id || Number(categoryId),
+            temp_option: tempOption,
+            price: numericPrice,
+          });
+          await runAutoSync();
+          syncedToServer = true;
+        } catch (apiErr) {
+          console.warn('Server belum terjangkau, menyimpan menu ke lokal:', apiErr.message);
+        }
+      }
+
+      if (!syncedToServer) {
+        await db.products.add({
+          server_id: null,
+          name: cleanName,
+          category_id: Number(categoryId),
+          category_name: selectedCat?.name || 'Umum',
+          price: numericPrice,
+          temp_option: tempOption,
+          is_synced: 0,
+        });
+        window.dispatchEvent(new Event('pos-local-updated'));
+      }
+
+      setMsg({
+        type: 'success',
+        text: syncedToServer
+          ? 'Produk berhasil ditambahkan & tersinkron!'
+          : 'Produk tersimpan secara offline!',
+      });
       setName('');
       setPrice('');
-      setStock('');
-      fetchData();
     } catch (err) {
       setMsg({
         type: 'error',
-        text: err.response?.data?.message || 'Gagal menambahkan produk.',
+        text: err.message || 'Gagal menambahkan produk.',
       });
     } finally {
       setLoading(false);
@@ -95,15 +129,18 @@ export default function ProductManagement() {
   };
 
   // Hapus Produk
-  const handleDeleteProduct = async (id) => {
+  const handleDeleteProduct = async (product) => {
     if (!confirm('Yakin ingin menghapus produk ini?')) return;
     try {
-      await axios.delete(`/api/products/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await db.products.delete(product.id);
+      window.dispatchEvent(new Event('pos-local-updated'));
+
+      if (navigator.onLine && import.meta.env.VITE_API_URL && product.server_id) {
+        axios.delete(`/api/products/${product.server_id}`).catch(() => {});
+      }
+
       setMsg({ type: 'success', text: 'Produk berhasil dihapus!' });
-      fetchData();
-    } catch (err) {
+    } catch {
       setMsg({ type: 'error', text: 'Gagal menghapus produk.' });
     }
   };
@@ -111,7 +148,7 @@ export default function ProductManagement() {
   // Tambah Addon Baru
   const handleAddAddon = async (e) => {
     e.preventDefault();
-    if (!addonName || !addonPrice) {
+    if (!addonName.trim() || !addonPrice) {
       setMsg({ type: 'error', text: 'Nama dan harga add-on wajib diisi!' });
       return;
     }
@@ -119,21 +156,59 @@ export default function ProductManagement() {
     setLoading(true);
     setMsg({ type: '', text: '' });
 
-    try {
-      await axios.post(
-        '/api/addons',
-        { name: addonName, price: Number(addonPrice) },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+    const cleanAddonName = addonName.trim();
+    const numericAddonPrice = Number(addonPrice);
 
-      setMsg({ type: 'success', text: 'Add-on berhasil ditambahkan!' });
+    try {
+      let syncedToServer = false;
+
+      if (navigator.onLine && import.meta.env.VITE_API_URL) {
+        try {
+          await axios.post('/api/addons', {
+            name: cleanAddonName,
+            price: numericAddonPrice,
+          });
+          await runAutoSync();
+          syncedToServer = true;
+        } catch (apiErr) {
+          console.warn('Server belum terjangkau, menyimpan add-on ke lokal:', apiErr.message);
+        }
+      }
+
+      if (!syncedToServer) {
+        let addonCat = await db.categories
+          .filter((c) => (c.name || '').toLowerCase() === 'add-on')
+          .first();
+
+        if (!addonCat) {
+          const newCatId = await db.categories.add({ server_id: null, name: 'Add-on' });
+          addonCat = { id: newCatId, name: 'Add-on' };
+        }
+
+        await db.products.add({
+          server_id: null,
+          name: cleanAddonName,
+          category_id: addonCat.id,
+          category_name: 'Add-on',
+          price: numericAddonPrice,
+          temp_option: 'none',
+          is_synced: 0,
+        });
+        window.dispatchEvent(new Event('pos-local-updated'));
+      }
+
+      setMsg({
+        type: 'success',
+        text: syncedToServer
+          ? 'Add-on berhasil ditambahkan & tersinkron!'
+          : 'Add-on tersimpan secara offline!',
+      });
       setAddonName('');
       setAddonPrice('');
-      fetchData();
     } catch (err) {
       setMsg({
         type: 'error',
-        text: err.response?.data?.message || 'Gagal menambahkan add-on.',
+        text: err.message || 'Gagal menambahkan add-on.',
       });
     } finally {
       setLoading(false);
@@ -141,15 +216,18 @@ export default function ProductManagement() {
   };
 
   // Hapus Addon
-  const handleDeleteAddon = async (id) => {
+  const handleDeleteAddon = async (addon) => {
     if (!confirm('Yakin ingin menghapus add-on ini?')) return;
     try {
-      await axios.delete(`/api/addons/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await db.products.delete(addon.id);
+      window.dispatchEvent(new Event('pos-local-updated'));
+
+      if (navigator.onLine && import.meta.env.VITE_API_URL && addon.server_id) {
+        axios.delete(`/api/addons/${addon.server_id}`).catch(() => {});
+      }
+
       setMsg({ type: 'success', text: 'Add-on berhasil dihapus!' });
-      fetchData();
-    } catch (err) {
+    } catch {
       setMsg({ type: 'error', text: 'Gagal menghapus add-on.' });
     }
   };
@@ -238,19 +316,6 @@ export default function ProductManagement() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-stone-600 uppercase mb-1">
-                Stok Awal
-              </label>
-              <input
-                type="number"
-                value={stock}
-                onChange={(e) => setStock(e.target.value)}
-                placeholder="50"
-                className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-amber-700 focus:outline-none"
-              />
-            </div>
-
             <button
               type="submit"
               disabled={loading}
@@ -276,7 +341,6 @@ export default function ProductManagement() {
                   <th className="p-3">Kategori</th>
                   <th className="p-3">Opsi Suhu</th>
                   <th className="p-3">Harga</th>
-                  <th className="p-3">Stok</th>
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
               </thead>
@@ -297,10 +361,9 @@ export default function ProductManagement() {
                     <td className="p-3 font-bold text-amber-900">
                       Rp {Number(p.price).toLocaleString('id-ID')}
                     </td>
-                    <td className="p-3 font-semibold text-stone-700">{p.stock}</td>
                     <td className="p-3 text-center">
                       <button
-                        onClick={() => handleDeleteProduct(p.id)}
+                        onClick={() => handleDeleteProduct(p)}
                         className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition cursor-pointer"
                         title="Hapus Menu"
                       >
@@ -312,8 +375,8 @@ export default function ProductManagement() {
 
                 {products.length === 0 && (
                   <tr>
-                    <td colSpan="6" className="text-center p-8 text-stone-400">
-                      Belum ada data menu produk di database.
+                    <td colSpan="5" className="text-center p-8 text-stone-400">
+                      Belum ada data menu produk.
                     </td>
                   </tr>
                 )}
@@ -394,7 +457,7 @@ export default function ProductManagement() {
                     </td>
                     <td className="p-3 text-center">
                       <button
-                        onClick={() => handleDeleteAddon(a.id)}
+                        onClick={() => handleDeleteAddon(a)}
                         className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg transition cursor-pointer"
                         title="Hapus Add-on"
                       >
@@ -407,7 +470,7 @@ export default function ProductManagement() {
                 {addons.length === 0 && (
                   <tr>
                     <td colSpan="3" className="text-center p-8 text-stone-400">
-                      Belum ada data add-on di database.
+                      Belum ada data add-on.
                     </td>
                   </tr>
                 )}

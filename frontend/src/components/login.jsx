@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import axios from 'axios';
 import { Coffee, Lock, User } from 'lucide-react';
+import { db } from '../db/localDb';
 
 export default function Login({ onLoginSuccess }) {
   const [username, setUsername] = useState('');
@@ -13,22 +14,74 @@ export default function Login({ onLoginSuccess }) {
     setError('');
     setLoading(true);
 
+    const cleanUsername = username.trim();
+
     try {
-      // Menggunakan relative path '/api/auth/login' agar sesuai dengan Vite Proxy / Nginx
-      const response = await axios.post('/api/auth/login', {
-        username,
-        password,
-      });
+      // 1. Cek database lokal (Dexie) terlebih dahulu agar bisa login 100% offline
+      const localUser = await db.users.where('username').equals(cleanUsername).first();
 
-      const { token, user } = response.data;
-      localStorage.setItem('pos_token', token);
-      localStorage.setItem('pos_user', JSON.stringify(user));
+      if (localUser && localUser.password === password) {
+        const offlineToken = localUser.token || `local-token-${localUser.id}`;
+        const userPayload = {
+          id: localUser.server_id || localUser.id,
+          local_id: localUser.id,
+          name: localUser.name,
+          username: localUser.username,
+          role: localUser.role,
+        };
 
-      if (onLoginSuccess) {
-        onLoginSuccess(token, user);
+        localStorage.setItem('pos_token', offlineToken);
+        localStorage.setItem('pos_user', JSON.stringify(userPayload));
+
+        if (onLoginSuccess) {
+          onLoginSuccess(offlineToken, userPayload);
+        }
+        return;
       }
+
+      // 2. Jika belum ada di lokal & perangkat online, coba autentikasi ke server
+      if (navigator.onLine && import.meta.env.VITE_API_URL) {
+        const response = await axios.post('/api/auth/login', {
+          username: cleanUsername,
+          password,
+        });
+
+        const { token, user } = response.data;
+
+        // Simpan/perbarui kredensial ke database lokal agar login berikutnya bisa offline
+        if (localUser) {
+          await db.users.update(localUser.id, {
+            server_id: user.id,
+            name: user.name,
+            password,
+            role: user.role,
+            token,
+            is_synced: 1,
+          });
+        } else {
+          await db.users.add({
+            server_id: user.id,
+            name: user.name,
+            username: user.username,
+            password,
+            role: user.role,
+            token,
+            is_synced: 1,
+          });
+        }
+
+        localStorage.setItem('pos_token', token);
+        localStorage.setItem('pos_user', JSON.stringify(user));
+
+        if (onLoginSuccess) {
+          onLoginSuccess(token, user);
+        }
+        return;
+      }
+
+      setError('Username atau password salah.');
     } catch (err) {
-      setError(err.response?.data?.message || 'Gagal terhubung ke server backend.');
+      setError(err.response?.data?.message || 'Username atau password salah / server offline.');
     } finally {
       setLoading(false);
     }
