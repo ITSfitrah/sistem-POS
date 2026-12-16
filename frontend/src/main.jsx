@@ -3,24 +3,23 @@ import { createRoot } from 'react-dom/client';
 import axios from 'axios';
 import './index.css';
 import App from './App.jsx';
-import { initLocalDb } from './db/localDb.js';
+import { initLocalDb } from './db/localDb';
 
-axios.defaults.baseURL = import.meta.env.VITE_API_URL || '';
-axios.defaults.timeout = 8000;
+const baseURL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+if (baseURL) {
+  axios.defaults.baseURL = baseURL;
+}
 
-axios.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('pos_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+// Otomatis sisipkan token JWT dari localStorage di setiap request
+axios.interceptors.request.use((config) => {
+  const token = localStorage.getItem('pos_token');
+  if (token && token !== 'undefined' && token !== 'null') {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
-// Pastikan database lokal & akun default siap sebelum render UI
-initLocalDb().then(() => {
+initLocalDb().finally(() => {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
       <App />

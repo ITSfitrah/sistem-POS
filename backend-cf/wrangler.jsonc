@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pos-kopi-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "JWT_SECRET": "pos-kopi-studio-secret-key-2026"
+  },
+  "d1_databases": [
+    {
+      "binding": "pos_kopi_db",
+      "database_name": "pos-kopi-db",
+      "database_id": "d2f770c4-ac81-42bd-96d3-2264ba8ddf1f"
+    }
+  ]
+}

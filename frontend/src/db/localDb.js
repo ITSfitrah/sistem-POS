@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 
 export const db = new Dexie('PosKopiStudioDB');
 
-// Definisi skema tabel lokal (IndexedDB)
+// Skema versi 1
 db.version(1).stores({
   users: '++id, server_id, &username, role, is_synced',
   categories: '++id, server_id, name',
@@ -10,7 +10,23 @@ db.version(1).stores({
   transactions: '++local_id, &invoice_number, user_id, created_at, is_synced'
 });
 
-// Isi data awal otomatis jika database di tablet masih kosong (first install offline)
+// Skema versi 2: tambah index is_synced pada products
+db.version(2).stores({
+  users: '++id, server_id, &username, role, is_synced',
+  categories: '++id, server_id, name',
+  products: '++id, server_id, name, category_id, price, temp_option, is_synced',
+  transactions: '++local_id, &invoice_number, user_id, created_at, is_synced'
+});
+
+// Skema versi 3: tambah tabel cashflows untuk arus kas offline-first
+db.version(3).stores({
+  users: '++id, server_id, &username, role, is_synced',
+  categories: '++id, server_id, name',
+  products: '++id, server_id, name, category_id, price, temp_option, is_synced',
+  transactions: '++local_id, &invoice_number, user_id, created_at, is_synced',
+  cashflows: '++local_id, server_id, &client_ref, type, category, created_at, is_synced'
+});
+
 export async function initLocalDb() {
   try {
     const userCount = await db.users.count();
@@ -19,9 +35,9 @@ export async function initLocalDb() {
         server_id: null,
         name: 'Administrator',
         username: 'admin',
-        password: '123', // PIN/password default saat pertama kali buka offline
+        password: '123',
         role: 'admin',
-        is_synced: 0
+        is_synced: 1
       });
     }
 
@@ -40,7 +56,8 @@ export async function initLocalDb() {
             category_id: coffeeId,
             category_name: 'Coffee',
             price: 18000,
-            temp_option: 'both'
+            temp_option: 'both',
+            is_synced: 1
           },
           {
             server_id: null,
@@ -48,7 +65,8 @@ export async function initLocalDb() {
             category_id: coffeeId,
             category_name: 'Coffee',
             price: 15000,
-            temp_option: 'both'
+            temp_option: 'both',
+            is_synced: 1
           },
           {
             server_id: null,
@@ -56,7 +74,8 @@ export async function initLocalDb() {
             category_id: nonCoffeeId,
             category_name: 'Non-Coffee',
             price: 20000,
-            temp_option: 'both'
+            temp_option: 'both',
+            is_synced: 1
           }
         ]);
       }

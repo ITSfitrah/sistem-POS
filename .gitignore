@@ -1,4 +1,8 @@
-frontend/android/.gradle/
-frontend/android/build/
+node_modules/
+dist/
+.env
+.env.*
+.wrangler/
 frontend/android/app/build/
-frontend/android/local.properties
+frontend/android/.gradle/
+*.log

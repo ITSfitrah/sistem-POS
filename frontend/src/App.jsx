@@ -3,9 +3,22 @@ import PosScreen from './components/PosScreen';
 import ProductManagement from './components/ProductManagement';
 import UserManagement from './components/UserManagement';
 import TransactionHistory from './components/TransactionHistory';
+import SalesReport from './components/SalesReport';
+import CashflowManagement from './components/CashflowManagement';
 import Login from './components/login';
 import { runAutoSync, getUnsyncedCount } from './db/syncService';
-import { ShoppingBag, Coffee, Users, History, LogOut, Wifi, WifiOff, RefreshCw } from 'lucide-react';
+import {
+  ShoppingBag,
+  Coffee,
+  Users,
+  History,
+  BarChart3,
+  Wallet,
+  LogOut,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+} from 'lucide-react';
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('pos_token'));
@@ -58,7 +71,6 @@ export default function App() {
     window.addEventListener('pos-data-synced', handleDataChanged);
     window.addEventListener('pos-local-updated', handleDataChanged);
 
-    // Jalankan sync otomatis saat aplikasi dibuka & setiap 30 detik jika online
     if (navigator.onLine && token) {
       triggerSync();
     }
@@ -121,7 +133,6 @@ export default function App() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-extrabold text-lg tracking-wide">POS KOPI STUDIO</h1>
-              {/* Indikator Online / Offline */}
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
                   isOnline
@@ -141,7 +152,6 @@ export default function App() {
 
         {/* Tab Buttons & Sync Status */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Tombol Sync Manual + Badge Antrean Offline */}
           <button
             onClick={triggerSync}
             disabled={!isOnline || syncing}
@@ -182,6 +192,28 @@ export default function App() {
           {currentUser?.role === 'admin' && (
             <>
               <button
+                onClick={() => setActiveTab('reports')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  activeTab === 'reports'
+                    ? 'bg-amber-100 text-amber-950 shadow-sm'
+                    : 'hover:bg-amber-800 text-amber-100'
+                }`}
+              >
+                <BarChart3 size={16} /> Laporan
+              </button>
+
+              <button
+                onClick={() => setActiveTab('cashflow')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  activeTab === 'cashflow'
+                    ? 'bg-amber-100 text-amber-950 shadow-sm'
+                    : 'hover:bg-amber-800 text-amber-100'
+                }`}
+              >
+                <Wallet size={16} /> Cashflow
+              </button>
+
+              <button
                 onClick={() => setActiveTab('products')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                   activeTab === 'products'
@@ -219,6 +251,10 @@ export default function App() {
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
         {activeTab === 'pos' && <PosScreen />}
         {activeTab === 'history' && <TransactionHistory />}
+        {activeTab === 'reports' && currentUser?.role === 'admin' && <SalesReport />}
+        {activeTab === 'cashflow' && currentUser?.role === 'admin' && (
+          <CashflowManagement currentUser={currentUser} />
+        )}
         {activeTab === 'products' && currentUser?.role === 'admin' && <ProductManagement />}
         {activeTab === 'users' && currentUser?.role === 'admin' && <UserManagement />}
       </main>
